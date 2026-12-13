@@ -62,6 +62,8 @@ export interface RequestOptions {
   retryNetworkErrors?: boolean;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
+  /** Raw request bytes, sent as `application/octet-stream` instead of a JSON body (used by the roster file upload). */
+  bytes?: Uint8Array;
   /** Skip the Authorization header (device-flow endpoints are unauthenticated). */
   skipAuth?: boolean;
   /** Extra request headers (e.g. `x-jetlog-batch-id` for a PAT write). */
@@ -79,7 +81,7 @@ function sleep(ms: number): Promise<void> {
 const MAX_RETRY_AFTER_SECONDS = 60;
 
 /** 429 codes that mean "not now", so retrying only burns time and budget. */
-const NEVER_RETRIED_CODES = new Set(["attachment_quota_exceeded", "signature_budget_exceeded", "too_many_open_links"]);
+const NEVER_RETRIED_CODES = new Set(["attachment_quota_exceeded", "signature_budget_exceeded", "too_many_open_links", "inbox_full"]);
 
 const defaultRetryOn = (status: number): boolean => status === 429 || status >= 500;
 
@@ -340,7 +342,8 @@ export class ApiClient {
       "User-Agent": `jetlog-cli/${CLI_VERSION}`,
       ...opts.headers
     };
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    if (opts.bytes !== undefined) headers["Content-Type"] = "application/octet-stream";
+    else if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (!opts.skipAuth && this.token) headers.Authorization = `Bearer ${this.token}`;
 
     let attempt = 0;
@@ -350,7 +353,7 @@ export class ApiClient {
         response = await this.fetchImpl(url.toString(), {
           method,
           headers,
-          body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+          body: opts.bytes ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined)
         });
       } catch (err) {
         if (attempt < this.maxRetries && opts.retryNetworkErrors !== false) {
@@ -1040,6 +1043,8 @@ export type EntryDetail = Record<string, unknown> & {
   signature_attachment_id?: string | null;
   signature_sha256?: string | null;
   is_bulk?: boolean;
+  /** Set when the Jetlog app added this flight from the pilot's roster (for example `ryanair_connect`). Read-only; null otherwise. */
+  roster_source?: string | null;
   attachments?: EntryAttachmentRow[];
 };
 

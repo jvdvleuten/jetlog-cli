@@ -35,6 +35,9 @@ These never change anything, run them freely:
   `--flight-number`, `--person-id`, `--role`, `--limit`, `--all`, `--json`.
 - `jetlog people` and `jetlog aircraft` list crew and aircraft with their ids.
   A person's `notes` show in `jetlog people --json`.
+- An entry with a `roster_source` (for example `ryanair_connect`) was added by
+  the Jetlog app from the pilot's roster. It is read-only: you cannot set or
+  change it, and an import or a proposed change never carries it.
 - `jetlog places` lists the pilot's places (airports and their own places)
   with their ids. `--search <text>` matches a code from its start or part of
   the name.
@@ -134,17 +137,85 @@ Files, photos and signatures:
   record. Name the entry, say whether it is replaced or removed, and wait for a
   clear yes to that exact change.
 
+## Simulator sessions
+
+A simulator session is an entry with `"type": "fstd"`. Send `date`, `start_time`
+and `end_time` (zulu, `HH:MM`), `session_type`, `fstd_id` (the id of the
+simulator), `fstd_takeoffs`, `fstd_landings`, and optionally `approaches` and
+`remarks`. Take the `fstd_id` from an earlier session (`jetlog entries
+list --type fstd`) or ask the pilot. Crew roles on a simulator are `FSTD_TRN`
+(trainee), `FSTD_INS` (instructor), `FSTD_EXA` (examiner), `FSTD_OBS`
+(observer), `FSTD_SI` (senior instructor), `FSTD_ACC` (acceptance pilot),
+`FSTD_TECH` (technical pilot), `FSTD_STANDIN` (stand-in) and `FSTD_INSP`
+(flight inspector). Send the pilot's own role explicitly with `"person_id":
+"SELF"`.
+
+Create a session:
+
+```sh
+echo '{
+  "summary": "Add the 2026-03-20 simulator check",
+  "operations": [
+    { "op": "create", "resource": "entry", "data": {
+      "type": "fstd", "date": "2026-03-20",
+      "start_time": "08:00", "end_time": "12:00",
+      "session_type": "Recurrent", "fstd_id": "<simulator id>",
+      "fstd_takeoffs": 4, "fstd_landings": 4,
+      "people": [ { "person_id": "SELF", "role": "FSTD_TRN" } ]
+    } }
+  ]
+}' | jetlog changes propose -
+```
+
+Change the end time and the pilot's role on that session. The people you
+send on an update change those crew members only; everyone else on the
+session stays:
+
+```sh
+echo '{
+  "summary": "Correct the end time and role of the 2026-03-20 simulator session",
+  "operations": [
+    { "op": "update", "resource": "entry", "id": "<entry id>", "data": {
+      "end_time": "12:30",
+      "people": [ { "person_id": "SELF", "role": "FSTD_INS" } ]
+    } }
+  ]
+}' | jetlog changes propose -
+```
+
+## Roster
+
+Needs a login made with `jetlog login --roster`; changing days or uploading
+also needs `--scope write`. Without the roster permission the commands say so.
+
+- `jetlog roster [--from DATE] [--to DATE] [--json]` shows days (duty, standby,
+  ground, off) and flights, one line per day, UTC times with `Z`. The default
+  range is today to 30 days later. The range is at most 62 days, both dates
+  included. The last column of a day is its id.
+- `jetlog roster set <date> <type> [--start HH:MM --end HH:MM --from ICAO --to ICAO --code CODE --remarks TEXT]`,
+  `jetlog roster update <id> [...]` and `jetlog roster remove <id>` propose a
+  change and print the preview. Nothing is written until the pilot confirms
+  the preview and you run `jetlog changes apply <id>`. Duty and standby days
+  need both `--start` and `--end`.
+- `jetlog roster upload <file>` sends a PDF, ICS, CSV, TXT, HTML, XLSX, PNG,
+  JPEG or HEIC file of at most 10 MiB (10 * 1024 * 1024 bytes) to the pilot's
+  roster inbox. The file is read by the Jetlog app on the pilot's own iPhone
+  or iPad, not by the server. Tell the pilot to open the app to review and
+  import it. There is no command to see what happened to the file afterwards.
+  Upload only a file the pilot asked for and say which path you read.
+
 ## What writes and what does not
 
 Safe to run without asking: `whoami`, `entries`, `people`, `aircraft`, `places`,
 `totals`, `times`, `export`, `convert`, `validate`, `schema`, `link` (without
 `--open`), `batches list`, `changes schema`, `changes propose`, `changes show`,
-`attachments list`, `photos get`, `signatures show`, `signatures get` and
+`attachments list`, `photos get`, `signatures show`, `signatures get`, `roster`,
+`roster set`, `roster update`, `roster remove` (they only propose) and
 `import --dry-run`.
 
 These change the pilot's account: `import`, `batches remove`,
 `changes apply`, `attachments add`, `attachments remove`, `photos set` and the
-`signatures` commands except `show` and `get`. Run the preview first, show it,
+`signatures` commands except `show` and `get`, and `roster upload`. Run the preview first, show it,
 and continue only when the pilot says yes. Pass `--yes` only after the pilot
 confirmed that exact preview in the chat. Never pass it on your own initiative.
 Do not use `jetlog push`, it is deprecated.

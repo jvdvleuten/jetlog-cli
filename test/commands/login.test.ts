@@ -103,6 +103,20 @@ describe("login command", () => {
     expect(profile?.token).toBe("jlp_minted");
   });
 
+  it("asks for the roster scope only with --roster", async () => {
+    expect(loginScopes("read", true)).toBe("read files signatures roster");
+    expect(loginScopes("write", true)).toBe("read write files signatures roster");
+    expect(loginScopes("write")).not.toContain("roster");
+    const server = new TestServer([...success]);
+    await server.start();
+    try {
+      await login({ profile: "default", scope: "write", roster: true, baseUrl: server.baseUrl }, makeIo().io);
+      expect(server.requests[0]!.body).toMatchObject({ scope: "read write files signatures roster" });
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("asks for the files and signatures scopes next to read and write", async () => {
     expect(loginScopes("read")).toBe("read files signatures");
     expect(loginScopes("write")).toBe("read write files signatures");

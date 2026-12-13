@@ -41,6 +41,7 @@ import { sanitizeForTerminal } from "./commands/output.js";
 import { nameProblem } from "./text-rules.js";
 import { orNotFound } from "./commands/format.js";
 import { PLACES_MAX_QUERY_BYTES, placesQueryTooLong } from "./commands/places.js";
+import { fetchRoster, resolveRosterRange, sendRosterFile } from "./commands/roster.js";
 import { PARTNER_MIGRATION_URL } from "./commands/push.js";
 import { proposeChangesShape } from "./changes-schema.js";
 import { VERSION } from "./version.js";
@@ -799,6 +800,88 @@ export async function createMcpServer(): Promise<McpServer> {
     );
   }
 
+  // Roster tools. The `roster` permission is separate from read and write: a stored scope without it is refused up
+  // front, a token override has no stored scope and gets the server's 403, which `rosterError` explains.
+  {
+    const rosterGate = (need: "read" | "write"): ReturnType<typeof textError> | undefined => {
+      const blocked = accessGate(need);
+      if (blocked) return blocked;
+      if (storedScope !== undefined && !storedScope.split(/\s+/).includes("roster")) {
+        const fix = `jetlog login${need === "write" ? " --scope write" : ""} --roster${readProfile === "default" ? "" : ` --profile ${readProfile}`}`;
+        return textError(
+          `This Jetlog login (profile "${readProfile}") was made without the roster permission, so nothing was ${need === "write" ? "changed" : "read"}. ` +
+            `Ask the user to run \`${fix}\` in a terminal, tick the roster permission in the Jetlog app, then restart or reconnect this MCP server.`
+        );
+      }
+      return undefined;
+    };
+
+    server.registerTool(
+      "get_roster",
+      {
+        title: "Get the user's roster",
+        description:
+          "The user's roster for a date range of at most 62 days (both dates included, default today to 30 days later): " +
+          "days (duty, standby, ground and off days with their roster code, UTC start and end times and airports, and an id) " +
+          "and the planned and flown flights. Times are UTC. Change days with propose_changes (resource entry, type duty, " +
+          "standby, ground or off; fields type, date, start_time, end_time, duty_code, from, to, remarks, is_deleted) " +
+          "when the login can also write. Needs a login made with `jetlog login --roster`.",
+        inputSchema: {
+          from: z.string().optional().describe("ISO date, inclusive. Default: today (UTC)."),
+          to: z.string().optional().describe("ISO date, inclusive. Default: 30 days after from. At most 62 days in all.")
+        },
+        annotations: { readOnlyHint: true }
+      },
+      async ({ from, to }) => {
+        const blocked = rosterGate("read");
+        if (blocked || !client) return blocked ?? textError(accessMessage("none", readProfile, "read"));
+        try {
+          const answer = await fetchRoster(client, resolveRosterRange({ from, to }), readProfile);
+          return { content: [{ type: "text", text: JSON.stringify(answer, null, 2) }] };
+        } catch (err) {
+          return textError(`error: ${(err as Error).message}`);
+        }
+      }
+    );
+
+    server.registerTool(
+      "upload_roster_file",
+      {
+        title: "Hand a roster file to the user's Jetlog account",
+        description:
+          "Uploads one roster file from this computer (PDF, ICS, CSV, TXT, HTML, XLSX, PNG, JPEG or HEIC, up to 10 MiB) to the " +
+          "user's roster inbox. The server does not read it: the Jetlog app on the user's own iPhone or iPad imports it when " +
+          "they open it. Nothing in the logbook changes from this call. Only upload a file the user asked you to upload, and " +
+          "tell the user the exact path. A symbolic link is refused. Needs a login made with `jetlog login --scope write --roster`.",
+        inputSchema: { path: z.string().describe("Absolute path to the file on this computer. Not a symbolic link.") }
+      },
+      async ({ path }) => {
+        const blocked = rosterGate("write");
+        if (blocked || !client) return blocked ?? textError(accessMessage("none", readProfile, "write"));
+        if (!isAbsolute(path)) return textError("error: path must be an absolute path.");
+        try {
+          if ((await lstat(path).catch(() => undefined))?.isSymbolicLink()) {
+            return textError(`error: ${sanitizeForTerminal(path)} is a symbolic link, and links are not uploaded. Give the path of the real file.`);
+          }
+          const answer = await sendRosterFile(client, path, readProfile);
+          return {
+            content: [
+              { type: "text", text: JSON.stringify(answer, null, 2) },
+              {
+                type: "text",
+                text:
+                  `Uploaded ${sanitizeForTerminal(path)}. The server does not read it: the user opens Jetlog on their iPhone or iPad to review and import it. ` +
+                  "Tell the user this exact path."
+              }
+            ]
+          };
+        } catch (err) {
+          return textError(`error: ${(err as Error).message}`);
+        }
+      }
+    );
+  }
+
   // File tools: entry files, person photos and signature images.
   // Bytes and references are separate steps. `upload_file` only stores bytes (nothing in the logbook changes),
   // the reference is then written through propose_changes and apply_changes like any other change.
@@ -1087,12 +1170,17 @@ export async function createMcpServer(): Promise<McpServer> {
           "writes anything; without one this returns an error telling you what to ask the user to run.\n\n" +
           "Accepted fields per resource (everything else in `data` is rejected; `id`/`timestamp` are " +
           "handled automatically and should not be set):\n" +
-          "- entry: type (\"flight\"|\"sim\"), date (YYYY-MM-DD), flight_number, registration, from, to, " +
+          "- entry: type (\"flight\"|\"fstd\"; \"sim\" is refused; a roster day needs the roster permission: type duty|standby|ground|off with only date, start_time, end_time, duty_code, from, to, remarks, is_deleted), date (YYYY-MM-DD), flight_number, registration, from, to, " +
           "scheduled_off_blocks/off_blocks/airborne/touchdown/on_blocks/start_time/end_time (time-of-day " +
           "\"HH:MM\" or \"HH:MM:SS\", zulu), actual_from, actual_to, ifr, is_completed, people " +
           "(array of {person_id, role}; person_id \"SELF\" means the pilot), takeoffs_and_landings, approaches, go_arounds, " +
           "passengers_on_board, fuel_planned, fuel_used, cargo_on_board, remarks, is_bulk, manual_times, fstd_id, " +
           "session_type, fstd_takeoffs, fstd_landings, aircraft_icao_code, update_flight_data, is_deleted.\n" +
+          "  Simulator session: type \"fstd\", date, start_time/end_time (zulu), session_type, fstd_id, fstd_takeoffs, " +
+          "fstd_landings, approaches, remarks. There is no tool that lists the pilot's simulators: take fstd_id from an earlier " +
+          "session (search_entries type fstd) or ask the pilot. Crew roles are FSTD_TRN trainee, FSTD_INS instructor, FSTD_EXA " +
+          "examiner, FSTD_OBS observer, FSTD_SI senior instructor, FSTD_ACC acceptance pilot, FSTD_TECH technical pilot, " +
+          "FSTD_STANDIN stand-in, FSTD_INSP flight inspector. Send the pilot's own role: {\"person_id\":\"SELF\",\"role\":\"FSTD_TRN\"}.\n" +
           "  update_flight_data: on a flight CREATE with any actual time (off_blocks/airborne/touchdown/" +
           "on_blocks) the server sets it to false (manual times) so those times show up in the app; set it " +
           "explicitly only to override (e.g. a future flight left on live tracking). UPDATEs never change " +

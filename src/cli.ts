@@ -13,6 +13,7 @@ import { computeFileEntryTimes, computeFileTotals, computeProfileTotals } from "
 import { useLoggedInAirportsIfAvailable } from "./airports/index.js";
 import type { Period } from "./times/period.js";
 import { login } from "./commands/login.js";
+import { rosterRemove, rosterSet, rosterShow, rosterUpdate, rosterUpload, ROSTER_DAY_TYPES } from "./commands/roster.js";
 import { logout } from "./commands/logout.js";
 import { whoami } from "./commands/whoami.js";
 import { entriesList, requireClient } from "./commands/entries.js";
@@ -44,6 +45,9 @@ import { terminalNoticeLines, type ImportNotice } from "./import/warnings.js";
 import { printUpdateNoticeIfDue } from "./update-notice.js";
 
 const program = new Command();
+// Subcommands such as `roster set` reuse the option names of their parent (--from, --to, --json): with positional
+// options the parent only takes the options written before the subcommand name.
+program.enablePositionalOptions();
 program
   .name("jetlog")
   .description("Convert, import and read pilot logbook data for Jetlog (https://jetlog.app)")
@@ -366,11 +370,12 @@ program
   .command("login")
   .description("Log in to Jetlog via the device-code flow")
   .option("--scope <scope>", 'read or write (files and signatures are requested along with it; for write, also switch on "Make changes to your logbook" in the app)', "read")
+  .option("--roster", "also ask for the roster permission: read your roster, and change it together with --scope write (off unless you ask)")
   .option("--profile <name>", "credential profile to save under", "default")
   .option("--base-url <url>", "override API base URL (for local dev)")
   .option("--no-qr", "don't print the QR code in the terminal")
   .option("--open", "also open the sign-in link in a browser")
-  .action(async (opts: { scope: string; profile: string; baseUrl?: string; qr: boolean; open?: boolean }) => {
+  .action(async (opts: { scope: string; roster?: boolean; profile: string; baseUrl?: string; qr: boolean; open?: boolean }) => {
     const scope = opts.scope;
     if (scope !== "read" && scope !== "write") {
       console.error("error: --scope must be read or write");
@@ -378,7 +383,7 @@ program
       return;
     }
     await runReadCommand(() =>
-      login({ profile: opts.profile, scope, baseUrl: opts.baseUrl, qr: opts.qr, open: opts.open })
+      login({ profile: opts.profile, scope, roster: opts.roster, baseUrl: opts.baseUrl, qr: opts.qr, open: opts.open })
     );
   });
 
@@ -736,6 +741,102 @@ batches
     await runReadCommand(() =>
       batchesRemoveAllCli({ profile: opts.profile, baseUrl: opts.baseUrl, yes: opts.yes, includeLinkSigned: opts.includeLinkSigned })
     );
+  });
+
+const roster = program
+  .command("roster")
+  .enablePositionalOptions()
+  .description(
+    "Read your roster, change roster days and upload a roster file (needs `jetlog login --roster`; changes and upload also need --scope write). " +
+      "With no subcommand it lists the roster."
+  )
+  .option("--from <date>", "YYYY-MM-DD, inclusive (default: today, UTC)")
+  .option("--to <date>", "YYYY-MM-DD, inclusive (default: 30 days after --from; at most 62 days in all)")
+  .option("--json", "print the server answer as JSON")
+  .option("--profile <name>", "credential profile", "default")
+  .option("--base-url <url>", "override API base URL (for local dev)")
+  .addHelpText(
+    "after",
+    `
+Times are UTC. Roster days are duty, standby, ground and off days, with the
+planned and flown flights under their day. The last column of a day is its id,
+which \`roster update\` and \`roster remove\` take.
+
+Changing a day only proposes the change and prints a preview. Nothing is written
+until \`jetlog changes apply <id>\`, which asks for a confirmation.
+
+A roster file you upload is not read by the server: the Jetlog app on your own
+device picks it up and imports it.`
+  )
+  .action(async (opts: { from?: string; to?: string; json?: boolean; profile: string; baseUrl?: string }) => {
+    await runReadCommand(() => rosterShow({ profile: opts.profile, baseUrl: opts.baseUrl, from: opts.from, to: opts.to, json: opts.json }));
+  });
+
+interface RosterDayOpts {
+  start?: string;
+  end?: string;
+  from?: string;
+  to?: string;
+  code?: string;
+  remarks?: string;
+  json?: boolean;
+  profile: string;
+  baseUrl?: string;
+}
+
+function addRosterDayOptions<T extends Command>(cmd: T): T {
+  return cmd
+    .option("--start <HH:MM>", "start, UTC time of day (duty and standby days need start and end)")
+    .option("--end <HH:MM>", "end, UTC time of day (before the start means the next day)")
+    .option("--from <ICAO>", "first airport")
+    .option("--to <ICAO>", "last airport")
+    .option("--code <code>", "roster code, at most 16 characters")
+    .option("--remarks <text>", "remarks")
+    .option("--json", "machine-readable output")
+    .option("--profile <name>", "credential profile", "default")
+    .option("--base-url <url>", "override API base URL (for local dev)") as T;
+}
+
+addRosterDayOptions(
+  roster
+    .command("set")
+    .description("Propose a new roster day (needs the roster and write permissions). Writes nothing until `jetlog changes apply`")
+    .argument("<date>", "YYYY-MM-DD")
+    .argument("<type>", ROSTER_DAY_TYPES.join(", "))
+).action(async (date: string, type: string, opts: RosterDayOpts) => {
+  await runReadCommand(() => rosterSet({ ...opts, date, type }));
+});
+
+addRosterDayOptions(
+  roster
+    .command("update")
+    .description("Propose a change to one roster day. The type cannot change: remove the day and set another")
+    .argument("<id>", "roster day id, the last column of `jetlog roster`")
+    .option("--date <date>", "move the day to this date, YYYY-MM-DD")
+).action(async (id: string, opts: RosterDayOpts & { date?: string }) => {
+  await runReadCommand(() => rosterUpdate({ ...opts, id }));
+});
+
+roster
+  .command("remove")
+  .description("Propose to remove one roster day. Writes nothing until `jetlog changes apply`")
+  .argument("<id>", "roster day id, the last column of `jetlog roster`")
+  .option("--json", "machine-readable output")
+  .option("--profile <name>", "credential profile", "default")
+  .option("--base-url <url>", "override API base URL (for local dev)")
+  .action(async (id: string, opts: { json?: boolean; profile: string; baseUrl?: string }) => {
+    await runReadCommand(() => rosterRemove({ ...opts, id }));
+  });
+
+roster
+  .command("upload")
+  .description("Hand a roster file to your Jetlog account (PDF, ICS, CSV, TXT, HTML, XLSX, PNG, JPEG or HEIC, up to 10 MiB; needs the roster and write permissions)")
+  .argument("<file>", "local roster file")
+  .option("--json", "print the server answer as JSON")
+  .option("--profile <name>", "credential profile", "default")
+  .option("--base-url <url>", "override API base URL (for local dev)")
+  .action(async (file: string, opts: { json?: boolean; profile: string; baseUrl?: string }) => {
+    await runReadCommand(() => rosterUpload({ ...opts, file }));
   });
 
 const attachments = program.command("attachments").description("Files on logbook entries (add needs `jetlog login --scope write`)");

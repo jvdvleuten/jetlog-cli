@@ -612,7 +612,10 @@ function addFlightCrew(columns: string[], headers: string[], people: Map<string,
     "flight_selectedCrewCustom5"
   ]) {
     const custom = getPerson(columns, headers, column, people);
-    if (custom) addCabinCrew(entry, custom.refId);
+    // Custom seats are titled freely by the LogTen user and the export carries no titles: role unknown, never cabin crew.
+    if (custom && !entry.crew.some((c) => c.refId === custom.refId)) {
+      updateCrew(entry, { refId: custom.refId, role: { unknown: "Unknown" } });
+    }
   }
 }
 

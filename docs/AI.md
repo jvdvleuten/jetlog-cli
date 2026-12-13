@@ -101,6 +101,7 @@ logbook, log in once in a terminal:
 ```sh
 jetlog login                  # read only, plus downloading files
 jetlog login --scope write    # also allow edits that you confirm, plus files and signatures
+jetlog login --roster         # also read your roster (never on by default); add --scope write to change it
 ```
 
 For `--scope write`, switch on "Make changes to your logbook" in the Jetlog app
@@ -158,6 +159,20 @@ made before that scope existed gets a message to run `jetlog login` again.
 | `download_attachment` | Save an entry file, person photo or signature image into the download folder and return the path. A signature image needs the `signatures` scope |
 | `create_upload_link` | A short-lived page for adding files to one entry or a photo to one person from another device |
 | `get_upload_link_status` | What has landed through an upload link |
+
+Roster, needs a login made with `jetlog login --roster`. Without the roster
+permission the tools answer with the command to run. `upload_roster_file` also
+needs write access:
+
+| Tool | What it does |
+| --- | --- |
+| `get_roster` | Roster days and flights for a range of at most 62 days (both dates included, default today to 30 days later), UTC times |
+| `upload_roster_file` | Upload one roster file from this computer (an absolute path, PDF, ICS, CSV, TXT, HTML, XLSX, PNG, JPEG or HEIC, up to 10 MiB, not a symbolic link) to your roster inbox |
+
+Roster days are changed with `propose_changes` (resource `entry`, type `duty`,
+`standby`, `ground` or `off`), which needs the roster permission too. The
+server does not read an uploaded roster file. The Jetlog app on your own iPhone
+or iPad reads and imports it, so open the app after the upload.
 
 `push_payload` (write a payload through the partner API) is deprecated and only
 exists when `JETLOG_USER_KEY` and `JETLOG_PARTNER_KEY` are set. It writes
@@ -225,6 +240,53 @@ Two of the local tools touch files on your computer, so know what they can do:
   with an extension that matches the file's type. It never overwrites an
   existing file. A signature image is saved the same way when the login has
   the `signatures` scope.
+
+## Simulator sessions
+
+The same payload goes to `propose_changes` over MCP or to `jetlog changes propose -`.
+
+A simulator session is an entry with `"type": "fstd"`. Send `date`, `start_time`
+and `end_time` (zulu, `HH:MM`), `session_type`, `fstd_id` (the id of the
+simulator), `fstd_takeoffs`, `fstd_landings`, and optionally `approaches` and
+`remarks`. Take the `fstd_id` from an earlier session (`search_entries` with type `fstd`) or ask the pilot. Crew roles on a simulator are `FSTD_TRN`
+(trainee), `FSTD_INS` (instructor), `FSTD_EXA` (examiner), `FSTD_OBS`
+(observer), `FSTD_SI` (senior instructor), `FSTD_ACC` (acceptance pilot),
+`FSTD_TECH` (technical pilot), `FSTD_STANDIN` (stand-in) and `FSTD_INSP`
+(flight inspector). Send the pilot's own role explicitly with `"person_id":
+"SELF"`.
+
+Create a session:
+
+```json
+{
+  "summary": "Add the 2026-03-20 simulator check",
+  "operations": [
+    { "op": "create", "resource": "entry", "data": {
+      "type": "fstd", "date": "2026-03-20",
+      "start_time": "08:00", "end_time": "12:00",
+      "session_type": "Recurrent", "fstd_id": "<simulator id>",
+      "fstd_takeoffs": 4, "fstd_landings": 4,
+      "people": [ { "person_id": "SELF", "role": "FSTD_TRN" } ]
+    } }
+  ]
+}
+```
+
+Change the end time and the pilot's role on that session. The people you
+send on an update change those crew members only; everyone else on the
+session stays:
+
+```json
+{
+  "summary": "Correct the end time and role of the 2026-03-20 simulator session",
+  "operations": [
+    { "op": "update", "resource": "entry", "id": "<entry id>", "data": {
+      "end_time": "12:30",
+      "people": [ { "person_id": "SELF", "role": "FSTD_INS" } ]
+    } }
+  ]
+}
+```
 
 ## Guide for the assistant
 

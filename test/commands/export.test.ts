@@ -115,4 +115,27 @@ describe("runExport", () => {
       await server.stop();
     }
   });
+
+  it("keeps roster_source in the JSON rows as the server sent them and out of the CSV columns", async () => {
+    const rows = [{ ...entry(1, "2026-11-05"), roster_source: "ryanair_connect" }, { ...entry(2, "2026-11-06"), roster_source: null }];
+    const page = { entries: rows, pagination: { limit: 200, has_more: false, next_cursor: null } };
+
+    const server = new TestServer([jsonHandler(200, page), jsonHandler(200, page)]);
+    await server.start();
+    await saveProfile("default", { token: "jlp_abc", baseUrl: server.baseUrl });
+
+    try {
+      const jsonOut = join(dir, "export.json");
+      await runExport({ profile: "default", output: jsonOut, format: "json", progress: (l) => progress.push(l) });
+      expect(JSON.parse(await readFile(jsonOut, "utf-8"))).toEqual(rows);
+
+      const csvOut = join(dir, "export.csv");
+      await runExport({ profile: "default", output: csvOut, format: "csv", progress: (l) => progress.push(l) });
+      const csv = await readFile(csvOut, "utf-8");
+      expect(csv).not.toContain("roster_source");
+      expect(csv).not.toContain("ryanair_connect");
+    } finally {
+      await server.stop();
+    }
+  });
 });

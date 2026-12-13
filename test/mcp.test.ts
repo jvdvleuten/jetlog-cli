@@ -52,6 +52,7 @@ describe("MCP server", () => {
         "download_attachment",
         "get_change_status",
         "get_import_schema",
+        "get_roster",
         "get_upload_link_status",
         "import_preview",
         "list_aircraft",
@@ -62,6 +63,7 @@ describe("MCP server", () => {
         "propose_changes",
         "search_entries",
         "upload_file",
+        "upload_roster_file",
         "validate_payload",
         "whoami"
       ].sort()
@@ -330,12 +332,14 @@ describe("MCP server", () => {
     // The file tools sit behind the same access gates, plus the files scope (test/mcp-files.test.ts).
     const fileWriteCalls: [string, Record<string, unknown>][] = [
       ["upload_file", { path: "/tmp/ramp.png", kind: "entry_file" }],
-      ["create_upload_link", { purpose: "entry_files", entry_id: "e-1" }]
+      ["create_upload_link", { purpose: "entry_files", entry_id: "e-1" }],
+      ["upload_roster_file", { path: "/tmp/plan.ics" }]
     ];
     const fileReadCalls: [string, Record<string, unknown>][] = [
       ["list_entry_attachments", { entry_id: "e-1" }],
       ["download_attachment", { attachment_id: "a-1" }],
-      ["get_upload_link_status", { upload_link_id: "ul-1" }]
+      ["get_upload_link_status", { upload_link_id: "ul-1" }],
+      ["get_roster", {}]
     ];
     const originalProfile = process.env.JETLOG_PROFILE;
     afterEach(() => {
@@ -637,6 +641,39 @@ describe("MCP server", () => {
         expect(proposed.isError).toBeFalsy();
         expect(server.requests[0]!.body).toEqual({ summary: "Time zone", operations: ops });
         expect((proposed.structuredContent as { pending_id: string }).pending_id).toBe("pc-2");
+      } finally {
+        delete process.env.JETLOG_BASE_URL;
+        await server.stop();
+      }
+    });
+
+    it("propose_changes describes simulator sessions as fstd and passes fstd operations on intact", async () => {
+      const ops = [
+        {
+          op: "create", resource: "entry",
+          data: {
+            type: "fstd", date: "2026-03-20", start_time: "08:00", end_time: "12:00", session_type: "Recurrent",
+            fstd_id: "SIM-1", fstd_takeoffs: 4, fstd_landings: 4, people: [{ person_id: "SELF", role: "FSTD_TRN" }]
+          }
+        },
+        { op: "update", resource: "entry", id: "e-9", data: { end_time: "12:30", people: [{ person_id: "SELF", role: "FSTD_INS" }] } }
+      ];
+      const pendingChange = {
+        id: "pc-3", status: "pending", summary: "Sim", operations: ops, preview: [],
+        counts: { creates: 1, updates: 1, deletes: 0 }, expires_at: "2026-01-06T00:00:00Z"
+      };
+      const server = new TestServer([jsonHandler(201, { pending_change: pendingChange })]);
+      await server.start();
+      await saveProfile("default", { token: "jlp_abc", scope: "read write" });
+      process.env.JETLOG_BASE_URL = server.baseUrl;
+      try {
+        const { client } = await connectedClient();
+        const tool = (await client.listTools()).tools.find((t) => t.name === "propose_changes")!;
+        expect(tool.description).toContain('type ("flight"|"fstd"; "sim" is refused');
+        expect(tool.description).not.toContain('"flight"|"sim"');
+        const proposed = await client.callTool({ name: "propose_changes", arguments: { summary: "Sim", operations: ops } });
+        expect(proposed.isError).toBeFalsy();
+        expect(server.requests[0]!.body).toEqual({ summary: "Sim", operations: ops });
       } finally {
         delete process.env.JETLOG_BASE_URL;
         await server.stop();

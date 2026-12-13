@@ -22,6 +22,8 @@ export interface RemoteEntry {
   start_time?: string | null;
   fstd_id?: string | null;
   is_deleted?: boolean;
+  /** Set when the Jetlog app added the flight from the pilot's roster. Read-only; an import never sends it. */
+  roster_source?: string | null;
   people?: { person_id: string; role: string; is_deleted?: boolean }[];
 }
 

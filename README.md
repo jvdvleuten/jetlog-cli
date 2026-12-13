@@ -112,6 +112,9 @@ confirm step works.
 | `jetlog attachments add`, `remove` | Add files to an entry, remove one | write, files |
 | `jetlog photos set` | Set a person's photo | write, files |
 | `jetlog signatures attach`, `attach-many`, `remove`, `waive`, `unwaive`, `request`, `revoke` | Add, replace or remove a signature, waive it, create or revoke a signing link | write, signatures |
+| `jetlog roster [--from DATE] [--to DATE] [--json]` | Show your roster: one line per day, flights under their day, UTC times (default today to 30 days later, at most 62 days) | read, roster |
+| `jetlog roster set`, `update`, `remove` | Propose adding, changing or removing a roster day (duty, standby, ground, off). Applied with `jetlog changes apply` | write, roster |
+| `jetlog roster upload <file>` | Hand a roster file (up to 10 MiB) to your account, for the Jetlog app to import | write, roster |
 | `jetlog import <file>` | Import a file into your account | write |
 | `jetlog batches list`, `batches remove <id>` | List and undo imports | write |
 | `jetlog changes propose [file]`, `changes schema`, `changes show <id>`, `changes apply <id>` | Propose a targeted edit and see the preview, print the payload schema, inspect or apply a proposal | write |
@@ -178,7 +181,12 @@ ask for `--scope write`. Besides `read` and `write` a token can carry the
 scopes `files` and `signatures`. `jetlog login` asks for `read files signatures`, and
 `jetlog login --scope write` asks for `read write files signatures`. A login
 made with an older version of the tool lacks the last two, so log in again to
-use the file, photo and signature commands. Revoke a token in the Jetlog app
+use the file, photo and signature commands. The `roster` scope is never asked
+for by default: `jetlog login --roster` (or `jetlog login --scope write --roster`)
+adds it, and you tick it in the app. Without it the roster commands answer
+that the login lacks the roster permission. A roster file you upload with
+`jetlog roster upload` is not read by the server. The Jetlog app on your own
+iPhone or iPad reads and imports it. Revoke a token in the Jetlog app
 under Settings > Connected Apps.
 
 ## Examples

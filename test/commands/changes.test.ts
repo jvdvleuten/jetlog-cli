@@ -289,6 +289,39 @@ describe("changes commands", () => {
       expect(Object.keys(schema.properties)).toEqual(["summary", "operations"]);
     });
 
+    describe("simulator sessions", () => {
+      const ops = [
+        {
+          op: "create",
+          resource: "entry",
+          data: {
+            type: "fstd", date: "2026-03-20", start_time: "08:00", end_time: "12:00", session_type: "Recurrent",
+            fstd_id: "SIM-1", fstd_takeoffs: 4, fstd_landings: 4, approaches: [], remarks: "check",
+            people: [{ person_id: "SELF", role: "FSTD_TRN" }]
+          }
+        },
+        { op: "update", resource: "entry", id: "e-9", data: { end_time: "12:30", people: [{ person_id: "SELF", role: "FSTD_INS" }] } }
+      ];
+
+      it("sends an fstd create and update with every field intact", async () => {
+        const preview = [
+          { index: 0, op: "create", resource: "entry", id: "e-8", before: null, after: {}, changed_fields: ["type", "date"] },
+          { index: 1, op: "update", resource: "entry", id: "e-9", before: {}, after: {}, changed_fields: [] }
+        ];
+        const server = new TestServer([jsonHandler(201, { pending_change: { ...proposed, operations: ops, preview, counts: { creates: 1, updates: 1, deletes: 0 } } })]);
+        await server.start();
+        await saveProfile("default", { token: "jlp_abc", baseUrl: server.baseUrl });
+        await writePayload({ summary: "Sim", operations: ops });
+        vi.spyOn(console, "log").mockImplementation(() => undefined);
+        try {
+          await changesPropose({ profile: "default", file });
+          expect(server.requests[0]!.body).toEqual({ summary: "Sim", operations: ops });
+        } finally {
+          await server.stop();
+        }
+      });
+    });
+
     describe("places", () => {
       // The preview shape POST /api/pending_changes really returns for a place create (backend places.md).
       const placeAfter = {

@@ -7,6 +7,8 @@ import { renderUnicodeCompact } from "uqr";
 export interface LoginOptions {
   profile: string;
   scope: "read" | "write";
+  /** Also ask for the roster permission (`--roster`). Off unless asked: the pilot ticks it in the app. */
+  roster?: boolean;
   baseUrl?: string;
   /** Print the terminal QR code when the terminal is wide enough (default true; `--no-qr` turns it off). */
   qr?: boolean;
@@ -68,9 +70,11 @@ function formatDuration(seconds: number): string {
  * The scopes a login asks for. `files` (download, and upload with `write`) and `signatures` (with
  * `write`) are separate grants, so a login made before they existed keeps exactly its old powers.
  * A read login asks for both as well: with `read` they allow downloading files, photos and signature images.
+ * `roster` is asked only with `--roster`: it lets the login read the roster, and change it with `write`.
  */
-export function loginScopes(scope: "read" | "write"): string {
-  return scope === "write" ? "read write files signatures" : "read files signatures";
+export function loginScopes(scope: "read" | "write", roster = false): string {
+  const base = scope === "write" ? "read write files signatures" : "read files signatures";
+  return roster ? `${base} roster` : base;
 }
 
 /** The scope names that were asked for but are not in the granted scope string, in the order asked. */
@@ -82,7 +86,7 @@ export function missingScopes(asked: string, granted: string): string[] {
 export async function login(opts: LoginOptions, io: LoginIo = defaultIo): Promise<void> {
   const baseUrl = opts.baseUrl ?? process.env.JETLOG_BASE_URL ?? DEFAULT_BASE_URL;
   const client = new ApiClient({ baseUrl });
-  const scope = loginScopes(opts.scope);
+  const scope = loginScopes(opts.scope, opts.roster);
 
   const grant = await startDeviceAuthorization({ client, scope });
   const matchNumber = grant.match_number;
@@ -183,6 +187,10 @@ export async function login(opts: LoginOptions, io: LoginIo = defaultIo): Promis
       'Write access was not granted, so this login can only read. "Make changes to your logbook" was off in the app. ' +
         `Run \`${rerun}\` again and switch it on before you pick the number.`
     );
+  }
+  if (missing.includes("roster")) {
+    const rerun = `jetlog login --scope ${opts.scope} --roster${opts.profile === "default" ? "" : ` --profile ${opts.profile}`}`;
+    io.err(`The roster permission was not granted. Run \`${rerun}\` again and keep "roster" ticked in the app.`);
   }
   const missingOptional = missing.filter((name) => name === "files" || name === "signatures");
   if (missingOptional.length > 0) {

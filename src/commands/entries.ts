@@ -35,10 +35,16 @@ const COLUMNS = [
   "is_deleted"
 ];
 
-/** Columns the facade sends only from the attachments release on; shown when present. `files` is `attachment_count`. */
+/**
+ * Columns the facade sends only from the attachments release on; shown when present. `files` is `attachment_count`.
+ * `roster_source` is sent on every entry (null for a flight the pilot logged), so it only gets a column when at least
+ * one listed entry was added from a roster, instead of a blank column for everyone.
+ */
 function withFileColumns(rows: Record<string, unknown>[]): { rows: Record<string, unknown>[]; columns: string[] } {
   const shaped = rows.map((r) => (r.attachment_count !== undefined ? { ...r, files: r.attachment_count } : r));
-  return { rows: shaped, columns: withPresentColumns(shaped, COLUMNS, ["signature", "files"]) };
+  const columns = withPresentColumns(shaped, COLUMNS, ["signature", "files"]);
+  if (shaped.some((r) => typeof r.roster_source === "string" && r.roster_source !== "")) columns.push("roster_source");
+  return { rows: shaped, columns };
 }
 
 export async function requireClient(profile: string, baseUrlOverride?: string): Promise<ApiClient> {

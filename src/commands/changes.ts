@@ -80,22 +80,40 @@ export async function changesPropose(opts: {
     throw new Error(lines.join("\n"));
   }
 
+  await proposeAndPrint(opts, parsed.value.summary, parsed.value.operations as PendingChangeOperationInput[]);
+}
+
+/** Roster days are only written by a token with the `roster` scope; without it the server says "written by the app only". */
+const ROSTER_REFUSAL = "written by the app only";
+
+/**
+ * Sends a propose request and prints the preview and the apply command. Shared by `changes propose` and the
+ * `roster set|update|remove` commands. Writes nothing on the server.
+ */
+export async function proposeAndPrint(
+  opts: { profile: string; baseUrl?: string; json?: boolean },
+  summary: string,
+  operations: PendingChangeOperationInput[]
+): Promise<void> {
   const client = await requireClient(opts.profile, opts.baseUrl);
-  const result = await proposeChanges(client, parsed.value.summary, parsed.value.operations as PendingChangeOperationInput[]);
+  const result = await proposeChanges(client, summary, operations);
 
   if (!result.ok) {
     if (result.code === "scope_missing" || result.code === "insufficient_scope") {
       const profileFlag = opts.profile === "default" ? "" : ` --profile ${opts.profile}`;
       throw new Error(
         `this login cannot propose changes (it needs write access${result.missingScopes?.length ? ` and the ${result.missingScopes.join(", ")} scope` : ""}). ` +
-          `Ask the pilot to run \`jetlog login --scope write${profileFlag}\` and to switch on "Make changes to your logbook" in the Jetlog app first. Nothing was changed.`
+          `Ask the pilot to run \`jetlog login --scope write${result.missingScopes?.includes("roster") ? " --roster" : ""}${profileFlag}\` and to switch on "Make changes to your logbook" in the Jetlog app first. Nothing was changed.`
       );
     }
+    const rosterHint = (result.errors ?? []).some((e) => e.message.includes(ROSTER_REFUSAL))
+      ? `\nRoster days need the roster permission. Run \`jetlog login --scope write --roster${opts.profile === "default" ? "" : ` --profile ${opts.profile}`}\` and tick it in the app.`
+      : "";
     const details = (result.errors ?? []).map(
       (e) => `\n  operation ${e.index ?? "?"}${e.field ? `, ${sanitizeForTerminal(e.field)}` : ""}: ${sanitizeForTerminal(e.message)}`
     );
     const code = result.code && !result.message.includes(result.code) ? ` (${result.code})` : "";
-    throw new Error(`${result.message}${code}${details.join("")}\nNothing was changed.`);
+    throw new Error(`${result.message}${code}${details.join("")}${rosterHint}\nNothing was changed.`);
   }
 
   const pc = result.pendingChange;

@@ -219,7 +219,11 @@ output. `entries list` filters on `--from`, `--to`, `--type`,
 `--registration`, `--airport`, `--flight-number`, `--person-id` and `--role`.
 It returns one page (`--limit`, at most 200) unless you pass `--all`.
 `entries` also shows a `signature` column (none, waived or signed) and a
-`files` column, and `people` shows a `photo` column. A person's `notes` are in the
+`files` column, and `people` shows a `photo` column. When one of the listed
+entries was added by the Jetlog app from the pilot's roster, `entries` also
+shows a `roster_source` column (for example `ryanair_connect`). The app sets it
+when it creates the flight and nothing can change it afterwards, so it is
+read-only here: an import cannot send it and a change proposal cannot set it. A person's `notes` are in the
 `--json` output only. Notes can be imported (`notes` on a person, at most 10000
 characters, `null` clears them) and changed with `changes propose`.
 
@@ -476,6 +480,38 @@ every CLI import.
 
 The Jetlog app lists the same batches under Settings > Imports, with the same
 preview before deleting.
+
+## Roster
+
+Needs a login with the `roster` scope, which is never asked for by default:
+`jetlog login --roster`, and `jetlog login --scope write --roster` to change
+days or upload a file. Tick the roster permission in the Jetlog app.
+
+```sh
+jetlog roster [--from DATE] [--to DATE] [--json]
+jetlog roster set <date> <type> [--start HH:MM] [--end HH:MM] [--from ICAO] [--to ICAO] [--code CODE] [--remarks TEXT] [--json]
+jetlog roster update <id> [--date DATE] [--start HH:MM] [--end HH:MM] [--from ICAO] [--to ICAO] [--code CODE] [--remarks TEXT] [--json]
+jetlog roster remove <id> [--json]
+jetlog roster upload <file> [--json]
+```
+
+`jetlog roster` prints one line per day in date order with the flights under
+their day. Times are UTC and end in `Z`. The default range is today to 30 days
+later. The range is at most 62 days, both dates included, and is checked
+before anything is sent. `--json` prints the server answer.
+
+`set`, `update` and `remove` only propose. They print the preview and the
+change id, and `jetlog changes apply <id>` writes it. The type is `duty`,
+`standby`, `ground` or `off`. Duty and standby need `--start` and `--end`,
+ground takes both or neither, off takes neither.
+
+`upload` checks the extension (pdf, ics, csv, txt, html, htm, xlsx, png, jpg,
+jpeg, heic) and the size (at most 10 MiB, 10 * 1024 * 1024 bytes) before it
+sends the raw bytes, then prints that you open Jetlog on your iPhone or iPad
+to review and import it. The server stores the file and does not read it: the
+app on your own device reads it. The inbox holds at most 20 pending files.
+The server has no token route that shows what became of an uploaded file, so
+there is no `roster files` or `--wait`.
 
 ## Proposed changes
 

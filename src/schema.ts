@@ -18,9 +18,7 @@ import { prepareWriteRows } from "./text-rules.js";
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-const dateString = z
-  .string()
-  .regex(dateRegex, "date must be YYYY-MM-DD");
+const dateString = z.string().regex(dateRegex, "date must be YYYY-MM-DD");
 
 const timeString = z
   .string()
@@ -38,26 +36,26 @@ export const APPROACH_TYPES = [
   "ndb",
   "visual",
   "circling",
-  "par"
+  "par",
 ] as const;
 
 export const approachSchema = z.object({
   type: z.enum(APPROACH_TYPES),
-  count: z.int().min(1)
+  count: z.int().min(1),
 });
 
 export const approachesSchema = z.array(approachSchema).nullable();
 
 const takeoffsAndLandingsPlainSchema = z.object({
   takeoffs: z.int().min(0),
-  landings: z.int().min(0)
+  landings: z.int().min(0),
 });
 
 const takeoffsAndLandingsSplitSchema = z.object({
   takeoffs_day: z.int().min(0),
   takeoffs_night: z.int().min(0),
   landings_day: z.int().min(0),
-  landings_night: z.int().min(0)
+  landings_night: z.int().min(0),
 });
 
 export const takeoffsAndLandingsSchema = z
@@ -66,7 +64,7 @@ export const takeoffsAndLandingsSchema = z
 
 export const entryPersonSchema = z.object({
   ref_id: z.string().min(1),
-  role: z.string().min(1)
+  role: z.string().min(1),
 });
 
 export const personSchema = z.object({
@@ -76,7 +74,7 @@ export const personSchema = z.object({
   default_role: z.string().min(1).nullish(),
   employee_number: z.string().min(1).nullish(),
   // Free text, at most 10000 characters. An empty string is stored as no notes, and `null` clears them.
-  notes: z.string().max(10000).nullish()
+  notes: z.string().max(10000).nullish(),
 });
 
 /**
@@ -115,8 +113,16 @@ export const entrySchema = z
     fuel_used: clearableInt.optional(),
     cargo_on_board: clearableInt.optional(),
     remarks: z.string().max(1000).nullish(),
+    // Simulator sessions (type "fstd"): a session is identified by date and start_time, and needs end_time too.
+    start_time: timeString.nullish(),
+    end_time: timeString.nullish(),
+    session_type: clearableString.optional(),
+    fstd_id: clearableString.optional(),
+    fstd_takeoffs: clearableInt.optional(),
+    fstd_landings: clearableInt.optional(),
+    is_completed: z.boolean().nullish(),
     is_deleted: z.boolean().nullish(),
-    update_flight_data: z.boolean().nullish()
+    update_flight_data: z.boolean().nullish(),
   })
   .strict();
 
@@ -128,7 +134,7 @@ export const entrySchema = z
 export const payloadSchema = z
   .object({
     entries: z.array(entrySchema).nullish(),
-    people: z.array(personSchema).nullish()
+    people: z.array(personSchema).nullish(),
   })
   .strict();
 
@@ -144,16 +150,27 @@ export const placeDataSchema = z
     icao: z.string().nullish(),
     iata: z.string().nullish(),
     name: z.string().nullish(),
-    latitude: z.number().min(-90, "must be a number from -90 to 90").max(90, "must be a number from -90 to 90").nullish(),
-    longitude: z.number().min(-180, "must be a number from -180 to 180").max(180, "must be a number from -180 to 180").nullish(),
+    latitude: z
+      .number()
+      .min(-90, "must be a number from -90 to 90")
+      .max(90, "must be a number from -90 to 90")
+      .nullish(),
+    longitude: z
+      .number()
+      .min(-180, "must be a number from -180 to 180")
+      .max(180, "must be a number from -180 to 180")
+      .nullish(),
     country_code: z
       .string()
       // Blank clears it, as null does: the server trims it to nothing and stores null.
-      .regex(/^\s*(?:[A-Za-z]{2})?\s*$/, "must be a two-letter ISO country code")
+      .regex(
+        /^\s*(?:[A-Za-z]{2})?\s*$/,
+        "must be a two-letter ISO country code",
+      )
       .nullish(),
     timezone: z.string().nullish(),
     kind: z.literal("airport", 'must be "airport"').optional(),
-    is_deleted: z.boolean().optional()
+    is_deleted: z.boolean().optional(),
   })
   .strict();
 
@@ -177,10 +194,13 @@ export interface RowIssue {
  * Per-flow required-field checks that aren't expressible as a single
  * static zod refinement without losing per-row reporting: deeplink needs
  * flight_number OR registration per entry; the partner API needs from
- * AND to. We run the structural schema first, then this pass, so callers
+ * AND to, or start_time AND end_time on a simulator session. We run the structural schema first, then this pass, so callers
  * get both structural and flow-specific errors per row.
  */
-export function checkModeRequirements(payload: Payload, mode: ImportMode): RowIssue[] {
+export function checkModeRequirements(
+  payload: Payload,
+  mode: ImportMode,
+): RowIssue[] {
   const issues: RowIssue[] = [];
   const entries = payload.entries ?? [];
   entries.forEach((entry, index) => {
@@ -188,14 +208,22 @@ export function checkModeRequirements(payload: Payload, mode: ImportMode): RowIs
       if (!entry.flight_number && !entry.registration) {
         issues.push({
           index,
-          message: "deeplink mode requires flight_number or registration"
+          message: "deeplink mode requires flight_number or registration",
+        });
+      }
+    } else if (entry.type === "fstd") {
+      if (!entry.start_time || !entry.end_time) {
+        issues.push({
+          index,
+          message:
+            "a simulator session (type fstd) requires start_time and end_time",
         });
       }
     } else {
       if (!entry.from || !entry.to) {
         issues.push({
           index,
-          message: "api mode requires both from and to"
+          message: "api mode requires both from and to",
         });
       }
     }
@@ -219,38 +247,48 @@ export interface ValidationResult {
 }
 
 /** The text rules of the import (src/text-rules.ts) applied to the rows of a payload. */
-function checkPayloadText(payload: Payload): { errors: string[]; notes: string[] } {
+function checkPayloadText(payload: Payload): {
+  errors: string[];
+  notes: string[];
+} {
   const errors: string[] = [];
   const notes: string[] = [];
   for (const [resource, key, rows] of [
     ["entries", "entries", payload.entries ?? []],
-    ["people", "people", payload.people ?? []]
+    ["people", "people", payload.people ?? []],
   ] as const) {
-    const prepared = prepareWriteRows(resource, rows as Record<string, unknown>[], (i) => `${key}[${i}]`);
+    const prepared = prepareWriteRows(
+      resource,
+      rows as Record<string, unknown>[],
+      (i) => `${key}[${i}]`,
+    );
     errors.push(...prepared.problems);
     notes.push(...prepared.removals);
   }
   return { errors, notes };
 }
 
-export function validatePayload(data: unknown, mode?: ImportMode): ValidationResult {
+export function validatePayload(
+  data: unknown,
+  mode?: ImportMode,
+): ValidationResult {
   const parsed = payloadSchema.safeParse(data);
   if (!parsed.success) {
     return {
       valid: false,
       structuralErrors: parsed.error.issues.map((issue) => ({
         path: issue.path.join("."),
-        message: issue.message
+        message: issue.message,
       })),
       modeErrors: [],
       textErrors: [],
-      textNotes: []
+      textNotes: [],
     };
   }
 
   const normalized: Payload = {
     entries: parsed.data.entries ?? [],
-    people: parsed.data.people ?? []
+    people: parsed.data.people ?? [],
   };
   const modeErrors = mode ? checkModeRequirements(normalized, mode) : [];
   const text = checkPayloadText(normalized);
@@ -260,6 +298,6 @@ export function validatePayload(data: unknown, mode?: ImportMode): ValidationRes
     structuralErrors: [],
     modeErrors,
     textErrors: text.errors,
-    textNotes: text.notes
+    textNotes: text.notes,
   };
 }

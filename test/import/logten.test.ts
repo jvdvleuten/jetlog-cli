@@ -279,8 +279,8 @@ describe("user in a Custom crew field (augmented crew) is never cabin crew", () 
     expect(role("T3")).toBe("STU");
     expect(role("T5")).toBe("SPIC");
     expect(role("T6")).toBe("PIC");
-    // No positive function column: legacy behavior kept.
-    expect(role("T4")).toBe("CA");
+    // No positive function column: the custom seat stays role-less, never cabin crew.
+    expect(role("T4")).toBe("Unknown");
   });
 
   it("a Custom/FA field does not overwrite a pilot role set for the same person", async () => {
