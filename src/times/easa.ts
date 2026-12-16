@@ -57,19 +57,26 @@ function calculateEASADual(d: DetailedTimes, hasSignature: boolean): number | un
 }
 
 /**
- * Derives EASA-compliant times from `DetailedTimes` + the signature flag +
- * crew count. PURE projection: a function of `d` only, never introducing a
- * value that isn't already persisted there.
+ * Observer-type roles log no EASA time: deadhead, LCA observer, SI observer, observer, safety pilot.
+ * Mirrors the app's `logsNoEASATime` and the backend's observer short-circuit.
  */
-export function easaTimes(d: DetailedTimes, hasSignature: boolean, numberOfActiveCrew: number): EASATimes {
-  // Observer-type roles don't log any EASA time: deadhead, LCA observer, SI observer, observer, safety pilot.
-  if (
+export function logsNoEasaTime(d: DetailedTimes): boolean {
+  return (
     d.deadHeadRole !== undefined ||
     d.lineCheckAirmanRole !== undefined ||
     d.seniorInstructorObserverRole !== undefined ||
     d.observerRole !== undefined ||
     d.safetyPilotRole !== undefined
-  ) {
+  );
+}
+
+/**
+ * Derives EASA-compliant times from `DetailedTimes` + the signature flag +
+ * crew count. PURE projection: a function of `d` only, never introducing a
+ * value that isn't already persisted there.
+ */
+export function easaTimes(d: DetailedTimes, hasSignature: boolean, numberOfActiveCrew: number): EASATimes {
+  if (logsNoEasaTime(d)) {
     return {};
   }
 

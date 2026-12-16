@@ -18,6 +18,7 @@
 import { commandPICMinutes } from "./detailedTimes.js";
 import { CROSS_COUNTRY_DISTANCE_THRESHOLD_NM, haversineDistanceNM } from "./distance.js";
 import { inPeriod, type Period } from "./period.js";
+import { logsNoEasaTime } from "./easa.js";
 import type { Airport, DetailedTimes, EASATimes, EntryPersonRoleName } from "./types.js";
 
 export type FstdDeviceCategory = "ffs" | "fnpt" | "ftd" | "bitd";
@@ -156,10 +157,15 @@ export function aggregateTotals(entries: EntryTimesForTotals[], opts: AggregateT
   for (const { type, detailedTimes: d, easaTimesSigned: e, fstdDeviceCategory, selfRole, fromIcao, toIcao } of included) {
     const isFstd = type === "fstd";
     // careerTotals.totalBlockHours/totalAirTimeHours include bulk hours.
-    totals.totalBlockMinutes += d.totalTimeOfFlight ?? 0;
-    totals.totalAirMinutes += d.totalAirTime ?? 0;
-    totals.totalNightMinutes += d.night ?? 0;
-    totals.totalIfrMinutes += d.ifr ?? 0;
+    // Legs whose own role logs no EASA time (deadhead, observer, LCA, SI observer,
+    // safety pilot) leave block, air, night, IFR, SP and multi-pilot time out, like the
+    // app and the backend; their role buckets are still summed below.
+    const noEasa = logsNoEasaTime(d);
+    const blockMinutes = noEasa ? 0 : (d.totalTimeOfFlight ?? 0);
+    totals.totalBlockMinutes += blockMinutes;
+    totals.totalAirMinutes += noEasa ? 0 : (d.totalAirTime ?? 0);
+    totals.totalNightMinutes += noEasa ? 0 : (d.night ?? 0);
+    totals.totalIfrMinutes += noEasa ? 0 : (d.ifr ?? 0);
 
     // Strict command-PIC, PICUS/SPIC never double-summed.
     totals.totalPicMinutes += commandPICMinutes(d);
@@ -177,9 +183,9 @@ export function aggregateTotals(entries: EntryTimesForTotals[], opts: AggregateT
     totals.cruiseReliefRawMinutes += d.cruiseReliefRawBlock ?? 0;
     totals.cruiseReliefCreditedMinutes += d.cruiseReliefCoPilotCredited ?? 0;
 
-    totals.singlePilotSingleEngineMinutes += d.singlePilotSingleEngine ?? 0;
-    totals.singlePilotMultiEngineMinutes += d.singlePilotMultiEngine ?? 0;
-    totals.multiPilotMinutes += d.multiPilot ?? 0;
+    totals.singlePilotSingleEngineMinutes += noEasa ? 0 : (d.singlePilotSingleEngine ?? 0);
+    totals.singlePilotMultiEngineMinutes += noEasa ? 0 : (d.singlePilotMultiEngine ?? 0);
+    totals.multiPilotMinutes += noEasa ? 0 : (d.multiPilot ?? 0);
 
     // 5a. FSTD device-category routing,
     // FSTD entries only.
@@ -223,7 +229,7 @@ export function aggregateTotals(entries: EntryTimesForTotals[], opts: AggregateT
         anyResolvableCoordinates = true;
         const distanceNM = haversineDistanceNM(origin.lat, origin.lon, destination.lat, destination.lon);
         if (distanceNM >= CROSS_COUNTRY_DISTANCE_THRESHOLD_NM) {
-          totals.crossCountryMinutes += d.totalTimeOfFlight ?? 0;
+          totals.crossCountryMinutes += blockMinutes;
         }
       }
     }

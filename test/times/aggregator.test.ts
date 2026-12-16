@@ -258,3 +258,29 @@ describe("derived-date period", () => {
     expect(totals.crossCountryIsEstimated).toBe(false);
   });
 });
+
+describe("aggregateTotals legs that log no EASA time", () => {
+  const leg = { totalTimeOfFlight: 600, totalAirTime: 570, night: 300, ifr: 600, multiPilot: 600, singlePilotMultiEngine: 600 };
+
+  it.each([
+    ["deadHeadRole"],
+    ["observerRole"],
+    ["lineCheckAirmanRole"],
+    ["seniorInstructorObserverRole"],
+    ["safetyPilotRole"]
+  ] as const)("%s leaves block, air, night, IFR, SP and multi-pilot out", (bucket) => {
+    const totals = aggregateTotals([
+      entry({ pilotInCommandRole: 120, totalTimeOfFlight: 120, totalAirTime: 110, night: 30, ifr: 60, multiPilot: 120 }),
+      entry({ ...leg, [bucket]: 600 })
+    ]);
+    expect(totals.totalBlockMinutes).toBe(120);
+    expect(totals.totalAirMinutes).toBe(110);
+    expect(totals.totalNightMinutes).toBe(30);
+    expect(totals.totalIfrMinutes).toBe(60);
+    expect(totals.multiPilotMinutes).toBe(120);
+    expect(totals.singlePilotMultiEngineMinutes).toBe(0);
+    expect(totals.entryCount).toBe(2);
+    expect(applyAtplCaps(totals).totalFlightTimeCreditedHours).toBe(2);
+    expect(applyAtplCaps(totals).multiPilotCreditedHours).toBe(2);
+  });
+});

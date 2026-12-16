@@ -59,6 +59,11 @@ person is calculated this way too; if no row at all has one (usually a wrong
   left out of every total, including `entryCount`.
 - A simulator entry is not gated on a block. One without a self-person row is
   still counted, as a trainee session.
+- A leg where your own role logs no EASA time (deadhead, observer, line check
+  airman, senior instructor observer, safety pilot) is still counted in
+  `entryCount` and in its own role bucket, but its block, air time, night, IFR,
+  single-pilot, multi-pilot and cross-country time are left out of the totals
+  and the ATPL figures, like in the app and on the logged-in account.
 - Dates for period filters (`--since`, `--until`, `since`/`until` on
   `compute_totals`) use the derived date, see below.
 
