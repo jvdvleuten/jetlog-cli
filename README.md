@@ -117,7 +117,7 @@ confirm step works.
 | `jetlog roster upload <file>` | Hand a roster file (up to 10 MiB) to your account, for the Jetlog app to import | write, roster |
 | `jetlog import <file>` | Import a file into your account | write |
 | `jetlog batches list`, `batches remove <id>` | List and undo imports | write |
-| `jetlog changes propose [file]`, `changes schema`, `changes show <id>`, `changes apply <id>` | Propose a targeted edit and see the preview, print the payload schema, inspect or apply a proposal | write |
+| `jetlog changes propose [file]`, `changes schema`, `changes show <id>`, `changes apply <id>` | Propose a targeted edit, a new flight or a simulator session and see the preview, print the payload schema, inspect or apply a proposal | write |
 | `jetlog guide` | Print the guide for coding agents | no |
 | `jetlog skill install`, `skill uninstall` | Install or remove the agent skill for Claude Code and Codex | no |
 | `jetlog push <file>` | Deprecated. Send a payload to the partner API with the key pair | partner keys |

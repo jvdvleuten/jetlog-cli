@@ -510,8 +510,9 @@ jpeg, heic) and the size (at most 10 MiB, 10 * 1024 * 1024 bytes) before it
 sends the raw bytes, then prints that you open Jetlog on your iPhone or iPad
 to review and import it. The server stores the file and does not read it: the
 app on your own device reads it. The inbox holds at most 20 pending files.
-The server has no token route that shows what became of an uploaded file, so
-there is no `roster files` or `--wait`.
+The tool has no `roster files` command or `--wait` yet. The server lists the
+roster files of the last 30 days with their state at
+`GET /api/cli/v1/roster/files`, and the hosted MCP has `list_roster_files`.
 
 ## Proposed changes
 
